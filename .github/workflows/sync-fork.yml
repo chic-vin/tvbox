@@ -1,4 +1,4 @@
-name: 同步上游源
+name: 每两天自动同步上游源
 
 on:
   schedule:
@@ -8,49 +8,27 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: sync-fork
-  cancel-in-progress: false
-
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: 1/4 检出仓库
+      - name: 拉取当前仓库代码
         uses: actions/checkout@v5
         with:
           ref: master
           fetch-depth: 0
 
-      - name: 2/4 拉取上游
+      - name: 配置上游仓库地址
         run: |
-          set -x
-          git remote remove upstream 2>/dev/null || true
           git remote add upstream https://github.com/qist/tvbox.git
-          git fetch --no-tags upstream master
-          echo "上游最新：$(git log -1 --format='%h %s' upstream/master)"
+          git fetch upstream master
 
-      - name: 3/4 同步文件（不合并，不会冲突）
+      - name: 同步上游并推送
         run: |
-          set -x
-          # 想保留、不被上游覆盖的文件，多个用空格分隔；不需要就留空
-          KEEP="sync-fork.yml"
-          mkdir -p /tmp/keep
-          for f in $KEEP; do [ -f "$f" ] && cp "$f" /tmp/keep/ ; done
-          # 用上游内容覆盖所有同名文件（本地独有文件会保留）
-          git checkout upstream/master -- .
-          # 保险：确保本 workflow 文件不被改动
-          git checkout HEAD -- .github/workflows/sync-fork.yml 2>/dev/null || true
-          # 还原要保留的文件
-          for f in $KEEP; do [ -f "/tmp/keep/$f" ] && cp "/tmp/keep/$f" "$f" ; done
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          # 只同步 .github 以外的文件，跳过上游的 run.yml，避免 workflow 权限报错
+          git checkout upstream/master -- . ':(exclude).github'
           git add -A
-          if git diff --cached --quiet; then
-            echo "已是最新，无需提交"
-          else
-            git commit -m "chore: sync upstream $(date -u +%Y%m%d)"
-          fi
-
-      - name: 4/4 推送
-        run: |
-          set -x
+          git diff --cached --quiet || git commit -m "chore: sync upstream"
           git push origin master
