@@ -2,32 +2,32 @@ name: 每两天自动同步上游源
 
 on:
   schedule:
-    # 每两天中午12点执行
     - cron: '0 12 */2 * *'
   workflow_dispatch:
 
 permissions:
   contents: write
-  pull-requests: write
+
+concurrency:
+  group: sync-fork
+  cancel-in-progress: false
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
       - name: 拉取当前仓库代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: master
           fetch-depth: 0
-
-      - name: 配置上游仓库地址
-        run: |
-          git remote add upstream https://github.com/qist/tvbox.git
-          git fetch upstream master
 
       - name: 合并上游更新并推送
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git merge upstream/master --no-edit
+          git remote add upstream https://github.com/qist/tvbox.git
+          git fetch upstream master
+          # 冲突时以上游为准，避免冲突导致整个任务失败
+          git merge upstream/master --no-edit -X theirs
           git push origin master
